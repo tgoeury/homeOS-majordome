@@ -1,9 +1,9 @@
 """
-homeos-deployer — deployer/updates.py
+homeos-majordome — majordome/updates.py
 Vérification quotidienne des mises à jour : empreinte de l'image sur le
 registre (API v2, jeton anonyme) comparée aux empreintes locales. Le résultat
 va dans status.json ; en politique « auto », Watchtower applique les mises à
-jour des services et le deployer se met à jour lui-même (self-update).
+jour des services et Majordome se met à jour lui-même (self-update).
 
 httpx est importé à la demande : il ne coûte de la mémoire qu'une fois par jour.
 """
@@ -108,7 +108,7 @@ def _parse(ts: str | None) -> datetime | None:
 
 def is_due(book: StatusBook, now: datetime | None = None) -> bool:
     now = now or datetime.now().astimezone()
-    last = _parse(book.deployer.get("last_update_check"))
+    last = _parse(book.majordome.get("last_update_check"))
     return last is None or now - last >= CHECK_EVERY
 
 
@@ -135,16 +135,16 @@ def check_all(deploy_dir: Path, docker: Docker, book: StatusBook, client: "httpx
         if flag:
             log.info("%s : mise à jour disponible", sid)
     if own_image:
-        book.deployer["image"] = own_image
-        book.deployer["update_available"] = image_has_update(docker, own_image, client)
-    book.deployer["last_update_check"] = stamp
+        book.majordome["image"] = own_image
+        book.majordome["update_available"] = image_has_update(docker, own_image, client)
+    book.majordome["last_update_check"] = stamp
     return True
 
 
 def maybe_self_update(docker: Docker, settings: Settings, book: StatusBook, m: Machine | None) -> bool:
-    """Politique machine « auto » : le deployer lance lui-même sa mise à jour."""
-    if m is None or m.update_policy != "auto" or book.deployer.get("update_available") is not True:
+    """Politique machine « auto » : Majordome lance lui-même sa mise à jour."""
+    if m is None or m.update_policy != "auto" or book.majordome.get("update_available") is not True:
         return False
-    log.info("nouvelle image du deployer disponible : lancement du self-update")
+    log.info("nouvelle image de Majordome disponible : lancement du self-update")
     selfupdate.launch_helper(docker, settings)
     return True

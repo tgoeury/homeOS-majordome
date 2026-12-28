@@ -1,4 +1,4 @@
-"""Racine conftest.py — rend `deployer` et `tests/fakes.py` importables, fournit les aides communes."""
+"""Racine conftest.py — rend `majordome` et `tests/fakes.py` importables, fournit les aides communes."""
 from __future__ import annotations
 
 import dataclasses
@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 def settings_for(tmp_path: Path, **overrides):
     """Settings lus depuis l'environnement courant, avec deploy_dir=tmp_path et l'uid du testeur."""
-    from deployer.settings import Settings
+    from majordome.settings import Settings
 
     env = dict(os.environ)
     env["HOMEOS_DEPLOY_DIR"] = str(tmp_path)

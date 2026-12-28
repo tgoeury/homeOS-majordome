@@ -5,9 +5,9 @@ import uuid
 import pytest
 
 from conftest import settings_for
-from deployer import backup
-from deployer.requests import RequestProcessor
-from deployer.status import StatusBook
+from majordome import backup
+from majordome.requests import RequestProcessor
+from majordome.status import StatusBook
 from fakes import FakeDocker
 from helpers import make_deploy, make_service
 
@@ -205,8 +205,8 @@ def test_check_updates_and_self_update_dispatch(deploy, docker):
     p, book = processor(deploy, docker,
                         check_updates=lambda: seen.append("check"),
                         self_update=lambda: seen.append("self"))
-    a = submit(deploy, "deployer", "check-updates")
-    b = submit(deploy, "deployer", "self-update")
+    a = submit(deploy, "majordome", "check-updates")
+    b = submit(deploy, "majordome", "self-update")
     p.process_all()
     assert sorted(seen) == ["check", "self"]
     assert book.requests[a]["state"] == book.requests[b]["state"] == "done"

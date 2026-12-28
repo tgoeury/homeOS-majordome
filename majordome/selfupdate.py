@@ -1,13 +1,13 @@
 """
-homeos-deployer — deployer/selfupdate.py
-Mise à jour du deployer par lui-même : il lance un conteneur jetable de sa
+homeos-majordome — majordome/selfupdate.py
+Mise à jour de Majordome par lui-même : il lance un conteneur jetable de sa
 propre image (commande `self-update`) qui tire la nouvelle image, recrée le
-conteneur `homeos-deployer` à l'identique, puis s'arrête (--rm).
+conteneur `homeos-majordome` à l'identique, puis s'arrête (--rm).
 
 Équivalent terminal :
   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-    ghcr.io/tgoeury/homeos-deployer:latest \
-    python -m deployer.main self-update --container homeos-deployer
+    ghcr.io/tgoeury/homeos-majordome:latest \
+    python -m majordome.main self-update --container homeos-majordome
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ from .settings import Settings
 log = logging.getLogger(__name__)
 
 SOCKET = "/var/run/docker.sock"
-HELPER_NAME = "homeos-deployer-selfupdate"
+HELPER_NAME = "homeos-majordome-selfupdate"
 # Variables reprises sur le nouveau conteneur : celles posées à l'amorçage. Les autres
 # (PATH, PYTHON_VERSION…) viennent de l'image et doivent suivre la nouvelle version.
-_KEPT_ENV_PREFIXES = ("HOMEOS_", "DEPLOYER_")
+_KEPT_ENV_PREFIXES = ("HOMEOS_", "MAJORDOME_")
 _KEPT_ENV = ("TZ",)
 _IMAGE_LABEL_PREFIX = "org.opencontainers.image."
 
@@ -31,7 +31,7 @@ _IMAGE_LABEL_PREFIX = "org.opencontainers.image."
 def launch_helper(docker: Docker, settings: Settings) -> None:
     docker.run_ephemeral(
         settings.own_image,
-        ["python", "-m", "deployer.main", "self-update", "--container", settings.container_name],
+        ["python", "-m", "majordome.main", "self-update", "--container", settings.container_name],
         binds=[f"{SOCKET}:{SOCKET}"], detach=True, name=HELPER_NAME)
 
 

@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/fsutil.py
+homeos-majordome — majordome/fsutil.py
 Écritures atomiques (fichier temporaire + os.replace), propriétaire uid/gid du
 portail, lecture YAML sûre.
 """

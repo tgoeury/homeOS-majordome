@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from deployer.docker import Docker, DockerError
+from majordome.docker import Docker, DockerError
 from fakes import FakeDocker
 
 
@@ -22,10 +22,10 @@ def test_compose_up_command_line(monkeypatch):
     rec = Recorder()
     monkeypatch.setattr(subprocess, "run", rec)
     Docker().compose_up("homeos-x", [Path("/d/services/x/compose.yml"),
-                                     Path("/d/services/x/.deployer.override.yml")], Path("/d/services/x"))
+                                     Path("/d/services/x/.majordome.override.yml")], Path("/d/services/x"))
     argv, kw = rec.calls[0]
     assert argv == ["docker", "compose", "-p", "homeos-x", "-f", "/d/services/x/compose.yml", "-f",
-                    "/d/services/x/.deployer.override.yml", "up", "-d", "--remove-orphans"]
+                    "/d/services/x/.majordome.override.yml", "up", "-d", "--remove-orphans"]
     assert kw["timeout"] == 600 and kw["cwd"] == Path("/d/services/x")
 
 
@@ -63,11 +63,11 @@ def test_inspect_absent_container_is_none(monkeypatch):
 def test_run_container_command_line(monkeypatch):
     rec = Recorder()
     monkeypatch.setattr(subprocess, "run", rec)
-    Docker().run_container({"name": "homeos-deployer", "image": "img:1", "env": ["A=1"],
+    Docker().run_container({"name": "homeos-majordome", "image": "img:1", "env": ["A=1"],
                             "binds": ["/a:/a"], "restart": "unless-stopped",
                             "labels": {"k": "v"}, "network": None})
     argv = rec.calls[0][0]
-    assert argv == ["docker", "run", "-d", "--name", "homeos-deployer", "--restart", "unless-stopped",
+    assert argv == ["docker", "run", "-d", "--name", "homeos-majordome", "--restart", "unless-stopped",
                     "-e", "A=1", "-v", "/a:/a", "--label", "k=v", "img:1"]
 
 

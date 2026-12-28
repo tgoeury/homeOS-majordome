@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/docker.py
+homeos-majordome — majordome/docker.py
 Enveloppe du CLI `docker` : c'est le SEUL module qui lance des sous-processus
 docker. Les tests la remplacent par tests/fakes.py:FakeDocker.
 """

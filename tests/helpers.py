@@ -6,8 +6,8 @@ from pathlib import Path
 
 import yaml
 
-from deployer import machine
-from deployer.machine import Machine
+from majordome import machine
+from majordome.machine import Machine
 
 MACHINE = Machine(role="main", host_label="rpi", public_host="192.168.1.19", mqtt_host="192.168.1.19",
                   mqtt_port=1883, portal_url="http://192.168.1.19", update_policy="auto")

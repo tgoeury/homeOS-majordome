@@ -1,4 +1,4 @@
-# homeos-deployer — dépendances Python (le moins possible : cible < 40 Mo de RAM)
+# homeos-majordome — dépendances Python (le moins possible : cible < 40 Mo de RAM)
 pyyaml>=6.0          # composes, machine.yml (safe_load uniquement)
 watchfiles>=0.24     # surveillance du dossier de déploiement (inotify)
 httpx>=0.27          # empreintes des images sur les registres (vérification quotidienne)

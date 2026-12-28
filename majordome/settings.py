@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/settings.py
+homeos-majordome — majordome/settings.py
 Réglages lus dans l'environnement du conteneur. Seul HOMEOS_DEPLOY_DIR est
 obligatoire ; les autres servent surtout au premier démarrage (machine.yml).
 """
@@ -35,9 +35,9 @@ class Settings:
     # Boucle : passe complète de sécurité et anti-rebond de la surveillance.
     scan_interval: float = 60.0
     debounce: float = 2.0
-    # Image et nom du conteneur du deployer (sondes, self-update).
-    own_image: str = "ghcr.io/tgoeury/homeos-deployer:latest"
-    container_name: str = "homeos-deployer"
+    # Image et nom du conteneur de Majordome (sondes, self-update).
+    own_image: str = "ghcr.io/tgoeury/homeos-majordome:latest"
+    container_name: str = "homeos-majordome"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -62,8 +62,8 @@ class Settings:
             mqtt_port=int(_get(env, "HOMEOS_MQTT_PORT") or 1883),
             main_portal_url=_get(env, "HOMEOS_MAIN_PORTAL"),
             update_policy=policy,
-            scan_interval=float(_get(env, "DEPLOYER_SCAN_INTERVAL") or 60),
-            debounce=float(_get(env, "DEPLOYER_DEBOUNCE") or 2),
-            own_image=_get(env, "DEPLOYER_IMAGE") or "ghcr.io/tgoeury/homeos-deployer:latest",
-            container_name=_get(env, "DEPLOYER_CONTAINER") or "homeos-deployer",
+            scan_interval=float(_get(env, "MAJORDOME_SCAN_INTERVAL") or 60),
+            debounce=float(_get(env, "MAJORDOME_DEBOUNCE") or 2),
+            own_image=_get(env, "MAJORDOME_IMAGE") or "ghcr.io/tgoeury/homeos-majordome:latest",
+            container_name=_get(env, "MAJORDOME_CONTAINER") or "homeos-majordome",
         )

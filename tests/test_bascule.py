@@ -19,11 +19,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-DEPLOYER = Path(__file__).resolve().parents[1]
-SCRIPTS = DEPLOYER / "scripts"
-HOMEOS_ROOT = DEPLOYER.parents[1]
+MAJORDOME = Path(__file__).resolve().parents[1]
+SCRIPTS = MAJORDOME / "scripts"
+HOMEOS_ROOT = MAJORDOME.parents[1]
 BACKUP_SH = SCRIPTS / "backup-current.sh"
 PREPARE_SH = SCRIPTS / "prepare-imports.sh"
+
+# scripts/ est exclu du dépôt (outils de la bascule, gardés en local) : rien à tester en CI.
+if not PREPARE_SH.is_file():
+    pytest.skip("outils de bascule absents", allow_module_level=True)
 
 sys.path.insert(0, str(SCRIPTS))
 import old_config  # noqa: E402
@@ -94,7 +98,7 @@ def old_prod(tmp_path: Path) -> Path:
         NAS_USER = "compte-factice"
         NAS_PASS = "{FAKE_TOKEN}"
         TRANSPORT = "smb"
-        SYNC_JOBS = []
+        SYNC_JOBS = [{{"name": "base", "local": "/app/dashboard.db", "remote": "/Partage/ancien/data_broker"}}]
         """)
     _sqlite(src / "dashboard/dashboard_data/cache.db", rows=5)
     (src / "dashboard/dashboard_data/cache.db-wal").write_bytes(b"journal perime")
@@ -214,6 +218,9 @@ def test_backup_restart_option(tmp_path, old_prod, env):
     res = run([BACKUP_SH, "--restart", "--source", old_prod, "--dest", dest], env)
     assert res.returncode == 0, res.stderr
     assert Path(env["DOCKER_LOG"]).read_text().splitlines().count("compose start") == 3
+    # L'ancien Watchtower suit toutes les images : relancé avec sa stack, il remplacerait
+    # l'ancienne prod par les nouvelles versions publiées.
+    assert Path(env["DOCKER_LOG"]).read_text().splitlines()[-1] == "stop watchtower"
 
 
 def test_backup_refuses_dest_inside_source(old_prod, env):
@@ -231,7 +238,7 @@ def test_prepare_dry_run_writes_nothing(tmp_path, backup, env):
     res = run([PREPARE_SH, "--dry-run", backup, home], env)
     assert res.returncode == 0, res.stderr
     assert list(home.iterdir()) == []
-    assert "data_broker ← dashboard/dashboard_data" in res.stdout
+    assert "ruche ← dashboard/dashboard_data" in res.stdout
 
 
 def test_prepare_data_layout(tmp_path, backup, env):
@@ -241,13 +248,13 @@ def test_prepare_data_layout(tmp_path, backup, env):
     assert res.returncode == 0, res.stdout + res.stderr
     imports = home / "imports"
     assert sorted(p.name for p in imports.iterdir()) == [
-        "data_broker", "escarcelle", "jobsmith", "main_dashboard", "vigie", "zigbee2mqtt"]
+        "belvedere", "escarcelle", "jobsmith", "ruche", "vigie", "zigbee2mqtt"]
     # Copie vérifiée de db/, sans journal WAL brut.
-    assert (imports / "data_broker/cache.db").read_bytes() == \
+    assert (imports / "ruche/cache.db").read_bytes() == \
         (backup / "db/dashboard/dashboard_data/cache.db").read_bytes()
     assert not list(imports.rglob("*-wal")) and not list(imports.rglob("*-shm"))
-    assert (imports / "data_broker/downloads/releve.csv").is_file()
-    assert sorted(p.name for p in (imports / "main_dashboard").iterdir()) == ["limited.onnx"]
+    assert (imports / "ruche/downloads/releve.csv").is_file()
+    assert sorted(p.name for p in (imports / "belvedere").iterdir()) == ["limited.onnx"]
     assert (imports / "escarcelle/backups/escarcelle-20261201.db").is_file()
     assert (imports / "zigbee2mqtt/database.db").read_text().startswith('{"id"')
     assert not (imports / ".configs").exists()
@@ -266,6 +273,16 @@ def test_prepare_keeps_existing_without_force(tmp_path, backup, env):
     assert not (home / "imports/vigie/garde.txt").exists()
     assert (home / "imports/vigie/vigie.db").is_file()
     assert not [p for p in (home / "imports").iterdir() if p.name.startswith(".extraction")]
+
+
+def test_prepare_warns_about_old_names(tmp_path, backup, env):
+    """Une préparation d'avant le renommage est signalée, jamais supprimée ni reprise."""
+    home = tmp_path / "homeos"
+    (home / "imports/data_broker").mkdir(parents=True)
+    res = run([PREPARE_SH, "--no-convert", backup, home], env)
+    assert res.returncode == 0, res.stderr
+    assert "imports/data_broker porte un ancien nom (devenu ruche)" in res.stderr
+    assert (home / "imports/data_broker").is_dir() and (home / "imports/ruche/cache.db").is_file()
 
 
 def test_prepare_refuses_tampered_backup(tmp_path, backup, env):
@@ -296,12 +313,12 @@ def test_prepare_converts_configs(tmp_path, backup, env):
     assert esc["dashboard_pin"] == "0123"                   # chaîne, pas l'entier 123
     assert "public_url" not in esc                          # vient de la fiche
 
-    ds_text = (configs / "datasette.yml").read_text()
+    ds_text = (configs / "lucarne.yml").read_text()
     ds = yaml.safe_load(ds_text)
     assert ds["token"] == FAKE_TOKEN
     assert ds["sql_time_limit_ms"] == 3000 and ds["max_returned_rows"] == 500
     assert ds["metadata"] == {"title": "Ancien titre"}
-    assert ds_text.startswith("# homeos-datasette")         # commentaires de l'exemple gardés
+    assert ds_text.startswith("# homeos-lucarne")         # commentaires de l'exemple gardés
 
     assert yaml.safe_load((configs / "zigbee2mqtt.yml").read_text()) == {"adapter_path": "/dev/ttyUSB0"}
     job = yaml.safe_load((configs / "jobsmith.yml").read_text())
@@ -309,9 +326,12 @@ def test_prepare_converts_configs(tmp_path, backup, env):
 
     # Convertisseurs des services eux-mêmes (tools/), lancés avec leur venv.
     assert yaml.safe_load((configs / "vigie.yml").read_text())["log_level"] == "debug"
-    ft = yaml.safe_load((configs / "file_transfer.yml").read_text())
+    ft = yaml.safe_load((configs / "estafette.yml").read_text())
     assert ft["nas"]["host"] == "192.0.2.20"
-    for svc in ("data_broker", "main_dashboard", "extended_dashboard"):
+    (folder,) = ft["folders"]
+    assert (folder["service"], folder["path"]) == ("ruche", "cache.db")
+    assert folder["remote"] == "/Partage/ancien/data_broker"   # dossier du NAS inchangé
+    for svc in ("ruche", "belvedere", "almanach"):
         assert (configs / f"{svc}.yml").is_file(), svc
 
 
@@ -319,14 +339,14 @@ def test_prepare_survives_failed_converter(tmp_path, backup, env):
     """Un convertisseur introuvable : avertissement, les autres continuent."""
     fake_root = tmp_path / "depot"
     (fake_root / "prod").mkdir(parents=True)
-    (fake_root / "prod/deployer").symlink_to(DEPLOYER)
+    (fake_root / "prod/majordome").symlink_to(MAJORDOME)
     home = tmp_path / "homeos"
     home.mkdir()
     res = run([PREPARE_SH, "--homeos", fake_root, backup, home], env)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "data_broker : conversion impossible" in res.stderr
+    assert "ruche : conversion impossible" in res.stderr
     assert (home / "imports/.configs/zigbee2mqtt.yml").is_file()
-    assert (home / "imports/data_broker/cache.db").is_file()
+    assert (home / "imports/ruche/cache.db").is_file()
 
 
 # ── old_config.py ─────────────────────────────────────────────────────────────
@@ -362,6 +382,6 @@ def test_write_private_never_overwrites(tmp_path):
 def test_unresolved_token_reported(tmp_path):
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("services:\n  datasette:\n    environment: {DATASETTE_TOKEN: '${T:?x}'}\n")
-    text, taken, ignored = old_config.datasette(compose, 'token: ""\n')
+    text, taken, ignored = old_config.lucarne(compose, 'token: ""\n')
     assert "token" not in taken and ignored == ["${T} introuvable"]
     assert yaml.safe_load(text)["token"] == ""

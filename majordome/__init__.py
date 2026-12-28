@@ -1,4 +1,4 @@
-"""homeos-deployer — installateur de base de homeOS, seul composant à parler à Docker."""
+"""homeos-majordome — installateur de base de homeOS, seul composant à parler à Docker."""
 from pathlib import Path
 
 

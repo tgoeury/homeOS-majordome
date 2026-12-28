@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/backup.py
+homeos-majordome — majordome/backup.py
 Copies cohérentes des bases d'un service, à chaud : l'API backup de SQLite lit
 un instantané cohérent même si le service écrit pendant la copie (WAL compris).
 """

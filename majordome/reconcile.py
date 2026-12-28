@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/reconcile.py
+homeos-majordome — majordome/reconcile.py
 Passe de réconciliation : rend l'état réel de Docker conforme à l'état voulu
 écrit dans services/<id>/ (contrat §C3). Idempotente : la relancer après un
 crash termine le travail sans doublon.
@@ -26,8 +26,8 @@ from .validate import ID_RE, check_xhomeos, validate_compose
 log = logging.getLogger(__name__)
 
 COMPOSE = "compose.yml"
-OVERRIDE = ".deployer.override.yml"
-APPLIED = ".deployer.applied"
+OVERRIDE = ".majordome.override.yml"
+APPLIED = ".majordome.applied"
 DESIRED_STATES = ("up", "down", "removed")
 POLICIES = ("auto", "manual")
 

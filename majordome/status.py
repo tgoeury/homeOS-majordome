@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/status.py
+homeos-majordome — majordome/status.py
 status.json (contrat §C5) : écrit atomiquement après chaque passe, lu par le
 portail. Le StatusBook garde l'état en mémoire entre deux écritures et le
 reprend au redémarrage (mises à jour, historique des requêtes).
@@ -41,9 +41,9 @@ class StatusBook:
     def __init__(self) -> None:
         self.services: dict[str, dict] = {}
         self.requests: dict[str, dict] = {}
-        # Extension au contrat §C5 : état de mise à jour du deployer lui-même
-        # (ligne « deployer » de la page Installés du portail).
-        self.deployer: dict = {"image": None, "update_available": None, "last_update_check": None}
+        # Extension au contrat §C5 : état de mise à jour de Majordome lui-même
+        # (ligne « Majordome » de la page Installés du portail).
+        self.majordome: dict = {"image": None, "update_available": None, "last_update_check": None}
 
     # ── services ────────────────────────────────────────────────────────────
     def set_service(self, service_id: str, **fields) -> dict:
@@ -71,13 +71,13 @@ class StatusBook:
     def to_dict(self, m: Machine | None) -> dict:
         return {
             "version": 1,
-            "deployer_version": __version__,
+            "majordome_version": __version__,
             "updated_at": now_iso(),
             "machine": ({"role": m.role, "host_label": m.host_label, "update_policy": m.update_policy}
                         if m else None),
             "services": self.services,
             "requests": self.requests,
-            "deployer": self.deployer,
+            "majordome": self.majordome,
         }
 
     def write(self, deploy_dir: Path, uid: int, gid: int, m: Machine | None) -> None:
@@ -100,6 +100,6 @@ class StatusBook:
         requests = data.get("requests") or {}
         if isinstance(requests, dict):
             book.requests = {k: v for k, v in list(requests.items())[-MAX_REQUESTS:] if isinstance(v, dict)}
-        if isinstance(data.get("deployer"), dict):
-            book.deployer.update({k: data["deployer"].get(k) for k in book.deployer})
+        if isinstance(data.get("majordome"), dict):
+            book.majordome.update({k: data["majordome"].get(k) for k in book.majordome})
         return book

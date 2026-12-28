@@ -1,10 +1,10 @@
 """
-homeos-deployer — deployer/main.py
+homeos-majordome — majordome/main.py
 Point d'entrée.
 
-  python -m deployer.main run                          boucle principale (défaut)
-  python -m deployer.main self-update --container NOM  recrée le deployer (conteneur jetable)
-  python -m deployer.main validate CHEMIN/compose.yml  vérifie un compose (code 1 si refusé)
+  python -m majordome.main run                          boucle principale (défaut)
+  python -m majordome.main self-update --container NOM  recrée Majordome (conteneur jetable)
+  python -m majordome.main validate CHEMIN/compose.yml  vérifie un compose (code 1 si refusé)
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .settings import Settings
 from .status import StatusBook
 from .validate import check_xhomeos, validate_compose
 
-log = logging.getLogger("deployer")
+log = logging.getLogger("majordome")
 
 _WATCHED_SERVICE_FILES = ("compose.yml", ".desired", ".policy")
 
@@ -69,7 +69,7 @@ class Loop:
             self_update=lambda: selfupdate.launch_helper(docker, settings))
         # Une mise à jour était annoncée avant le redémarrage : peut-être vient-elle d'être
         # appliquée, on revérifie tout de suite plutôt que d'attendre 24 h.
-        self._force_next_check = book.deployer.get("update_available") is True
+        self._force_next_check = book.majordome.get("update_available") is True
 
     def tick(self) -> None:
         for step in (self.processor.process_all, self.reconciler.run_pass, self._scheduled_check):
@@ -87,7 +87,7 @@ class Loop:
             return
         import httpx   # à la demande : pas de mémoire occupée entre deux vérifications
 
-        with httpx.Client(timeout=15, headers={"User-Agent": f"homeos-deployer/{__version__}"}) as client:
+        with httpx.Client(timeout=15, headers={"User-Agent": f"homeos-majordome/{__version__}"}) as client:
             updates.check_all(self.settings.deploy_dir, self.docker, self.book, client,
                               own_image=self.settings.own_image, force=True)
         m = self.reconciler.machine
@@ -108,7 +108,7 @@ def run(settings: Settings, docker: Docker | None = None, stop_event: threading.
         signal.signal(signal.SIGTERM, lambda *_: stop_event.set())
         signal.signal(signal.SIGINT, lambda *_: stop_event.set())
     docker = docker or Docker()
-    log.info("homeos-deployer %s — dossier %s", __version__, settings.deploy_dir)
+    log.info("homeos-majordome %s — dossier %s", __version__, settings.deploy_dir)
 
     bootstrap.check_same_path(docker, settings)
     bootstrap.first_run(settings, docker)
@@ -153,18 +153,18 @@ def cmd_validate(path: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m deployer.main",
-                                     description="homeos-deployer — installateur de base de homeOS")
+    parser = argparse.ArgumentParser(prog="python -m majordome.main",
+                                     description="homeos-majordome — installateur de base de homeOS")
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("run", help="boucle principale (défaut)")
-    su = sub.add_parser("self-update", help="recrée le conteneur du deployer avec la nouvelle image")
-    su.add_argument("--container", default="homeos-deployer")
+    su = sub.add_parser("self-update", help="recrée le conteneur de Majordome avec la nouvelle image")
+    su.add_argument("--container", default="homeos-majordome")
     su.add_argument("--image", default=None, help="image à utiliser (défaut : celle du conteneur)")
     va = sub.add_parser("validate", help="vérifie un compose.yml avec la garde de sécurité")
     va.add_argument("path", type=Path)
     args = parser.parse_args(argv)
 
-    logging.basicConfig(level=os.environ.get("DEPLOYER_LOG_LEVEL", "INFO").upper(),
+    logging.basicConfig(level=os.environ.get("MAJORDOME_LOG_LEVEL", "INFO").upper(),
                         format="%(asctime)s %(levelname)s %(name)s : %(message)s")
     if args.cmd == "validate":
         return cmd_validate(args.path)

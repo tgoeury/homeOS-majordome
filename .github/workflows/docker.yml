@@ -1,6 +1,6 @@
 name: Docker
 
-# Construit l'image du deployer et la publie sur GitHub Container Registry.
+# Construit l'image de Majordome et la publie sur GitHub Container Registry.
 # Même schéma que le portail :
 #   push sur la branche par défaut  → :latest et :<sha>
 #   tag v*                          → :1.2.3, :1.2, :1 et :latest
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/homeos-deployer
+  IMAGE: ghcr.io/${{ github.repository_owner }}/homeos-majordome
   PLATFORMS: linux/amd64,linux/arm64
 
 jobs:
@@ -81,7 +81,7 @@ jobs:
             type=ref,event=pr
             type=sha,format=short
           labels: |
-            org.opencontainers.image.title=homeOS deployer
+            org.opencontainers.image.title=homeOS Majordome
             org.opencontainers.image.description=Installateur de base de homeOS — applique l'état voulu écrit par le portail (seul composant à parler à Docker)
 
       - name: Construire l'image amd64 (pour test)
@@ -90,25 +90,25 @@ jobs:
           context: .
           platforms: linux/amd64
           load: true
-          tags: homeos-deployer:ci
+          tags: homeos-majordome:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Amorçage réel sur le runner (Docker + compose présents) : le deployer doit
+      # Amorçage réel sur le runner (Docker + compose présents) : Majordome doit
       # installer le socle, mettre mosquitto en « running » dans status.json, et
       # refuser un compose hors règles.
       - name: Test de démarrage
         run: |
           D="$RUNNER_TEMP/homeos"
           mkdir -p "$D"
-          docker run -d --name homeos-deployer \
+          docker run -d --name homeos-majordome \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$D:$D" \
             -e HOMEOS_DEPLOY_DIR="$D" \
             -e HOMEOS_PUBLIC_HOST=127.0.0.1 -e HOMEOS_HOST_LABEL=ci \
             -e HOMEOS_UID="$(id -u)" -e HOMEOS_GID="$(id -g)" \
-            -e DEPLOYER_IMAGE=homeos-deployer:ci -e DEPLOYER_SCAN_INTERVAL=5 \
-            homeos-deployer:ci
+            -e MAJORDOME_IMAGE=homeos-majordome:ci -e MAJORDOME_SCAN_INTERVAL=5 \
+            homeos-majordome:ci
 
           for i in $(seq 1 90); do
             if jq -e '.services.mosquitto.actual == "running"' "$D/status.json" >/dev/null 2>&1; then
@@ -116,7 +116,7 @@ jobs:
             fi
             sleep 2
           done
-          docker logs homeos-deployer
+          docker logs homeos-majordome
           cat "$D/status.json" || true
           [ -n "$ok" ] || { echo "::error::mosquitto n'est pas passé en running"; exit 1; }
 
@@ -143,7 +143,7 @@ jobs:
       - name: Nettoyage
         if: always()
         run: |
-          docker rm -f homeos-deployer || true
+          docker rm -f homeos-majordome || true
           docker ps -aq --filter label=org.homeos.service | xargs -r docker rm -f
 
       - name: Construire et publier (multi-arch)

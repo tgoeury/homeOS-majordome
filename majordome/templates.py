@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/templates.py
+homeos-majordome — majordome/templates.py
 Composes internes du socle (ids réservés, contrat §C6) et override d'étiquettes
 posé sur chaque service. Les composes réservés sont TOUJOURS régénérés depuis
 ces modèles : tout contenu écrit par un tiers est écrasé.
@@ -80,7 +80,7 @@ def _watchtower(m: Machine, deploy_dir: Path) -> dict:
         "restart": "unless-stopped",
         "volumes": ["/var/run/docker.sock:/var/run/docker.sock"],
         # --label-enable : seuls les conteneurs étiquetés watchtower.enable=true sont mis à
-        # jour ; le deployer pose l'étiquette selon la politique de chaque service.
+        # jour ; Majordome pose l'étiquette selon la politique de chaque service.
         "command": ["--interval", "600", "--cleanup", "--label-enable"],
         "environment": {"TZ": _TZ},
         "networks": [NETWORK],
@@ -107,6 +107,6 @@ def default_mosquitto_conf() -> str:
 
 
 def render_override(doc: dict, service_id: str, policy: str) -> dict:
-    """Fichier .deployer.override.yml : étiquettes posées sur chaque service du compose."""
+    """Fichier .majordome.override.yml : étiquettes posées sur chaque service du compose."""
     labels = {LABEL_SERVICE: service_id, LABEL_WATCHTOWER: "true" if policy == "auto" else "false"}
     return {"services": {name: {"labels": dict(labels)} for name in (doc.get("services") or {})}}

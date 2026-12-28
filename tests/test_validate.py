@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from deployer.validate import ALLOWED_THIRD_PARTY, check_xhomeos, image_name, validate_compose
+from majordome.validate import ALLOWED_THIRD_PARTY, check_xhomeos, image_name, validate_compose
 
 OK = {"x-homeos": {"id": "esc"},
       "services": {"esc": {"image": "ghcr.io/tgoeury/homeos-escarcelle-server:latest",
@@ -121,7 +121,7 @@ def test_deploy_root_mount_refused(svc_dir, deploy_dir):
 
 
 def test_sibling_service_mount_allowed(svc_dir, deploy_dir):
-    assert errors(doc_with(volumes=["../data_broker/data:/app/broker:ro"]), svc_dir, deploy_dir) == []
+    assert errors(doc_with(volumes=["../ruche/data:/app/broker:ro"]), svc_dir, deploy_dir) == []
 
 
 def test_named_volume_refused(svc_dir, deploy_dir):
@@ -198,6 +198,12 @@ def test_xhomeos_id_mismatch():
     assert len(check_xhomeos(doc, "esc")) == 1
     assert check_xhomeos(OK, "esc") == []
     assert check_xhomeos({"services": {}}, "esc")
+
+
+def test_majordome_id_is_reserved():
+    """« majordome » désigne Majordome lui-même dans les demandes du portail."""
+    doc = {**OK, "x-homeos": {**OK["x-homeos"], "id": "majordome"}}
+    assert any("réservé" in e for e in check_xhomeos(doc, "majordome"))
     bad_deps = copy.deepcopy(OK)
     bad_deps["x-homeos"]["depends_on"] = "mosquitto"
     assert check_xhomeos(bad_deps, "esc")

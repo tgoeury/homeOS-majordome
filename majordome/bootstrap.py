@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/bootstrap.py
+homeos-majordome — majordome/bootstrap.py
 Premier démarrage : contrôle du montage au même chemin, arborescence (contrat
 §C), réseau homeos-net, machine.yml, puis état voulu du socle (Mosquitto,
 portail, Watchtower). Rien n'est écrasé : relancer l'amorçage est sans risque.
@@ -54,15 +54,15 @@ def check_same_path(docker: Docker, settings: Settings) -> None:
     Docker résout les chemins des composes côté hôte."""
     d = settings.deploy_dir
     d.mkdir(parents=True, exist_ok=True)
-    probe = d / f".deployer-probe-{secrets.token_hex(6)}"
-    probe.write_text("homeos-deployer\n")
+    probe = d / f".majordome-probe-{secrets.token_hex(6)}"
+    probe.write_text("homeos-majordome\n")
     try:
         docker.run_ephemeral(settings.own_image, ["test", "-f", str(probe)], binds=[f"{d}:{d}:ro"])
     except DockerError as exc:
         raise SystemExit(
             f"Le dossier {d} n'est pas monté au même chemin sur l'hôte et dans le conteneur "
-            f"(ou l'image {settings.own_image} est introuvable : poser DEPLOYER_IMAGE).\n"
-            f"Lancer le deployer avec : -v {d}:{d} -e HOMEOS_DEPLOY_DIR={d}\n"
+            f"(ou l'image {settings.own_image} est introuvable : poser MAJORDOME_IMAGE).\n"
+            f"Lancer Majordome avec : -v {d}:{d} -e HOMEOS_DEPLOY_DIR={d}\n"
             f"Détail : {exc}") from None
     finally:
         probe.unlink(missing_ok=True)

@@ -1,8 +1,8 @@
 import pytest
 
-from deployer.machine import Machine
-from deployer.templates import RESERVED, default_mosquitto_conf, render_override, render_reserved
-from deployer.validate import validate_compose
+from majordome.machine import Machine
+from majordome.templates import RESERVED, default_mosquitto_conf, render_override, render_reserved
+from majordome.validate import validate_compose
 
 M = Machine(role="main", host_label="rpi", public_host="192.168.1.19", mqtt_host="192.168.1.19",
             mqtt_port=1883, portal_url="http://192.168.1.19", update_policy="auto")

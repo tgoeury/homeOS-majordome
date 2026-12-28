@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/validate.py
+homeos-majordome — majordome/validate.py
 La garde de sécurité : tout compose écrit par le portail passe ici avant
 d'atteindre Docker. Un portail compromis ne doit pas pouvoir lancer n'importe
 quelle image, monter l'hôte ou obtenir des privilèges.
@@ -24,7 +24,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 _OWN_IMAGE_RE = re.compile(rf"^ghcr\.io/tgoeury/{_COMPONENT}(?:/{_COMPONENT})*$")
 _DEVICE_RE = re.compile(r"^/dev/(?:ttyUSB\d+|ttyACM\d+|serial/by-id/[A-Za-z0-9_.:+-]+)$")
-# `$` seul déclenche l'interpolation de compose (variables du deployer, fichier .env) ;
+# `$` seul déclenche l'interpolation de compose (variables de Majordome, fichier .env) ;
 # `$$` est l'échappement d'un dollar littéral.
 _INTERPOLATION_RE = re.compile(r"\$(?!\$)")
 
@@ -109,7 +109,7 @@ def _check_bind(svc: str, source: str, read_only: bool, service_dir: Path, deplo
     if source == LOCALTIME:
         return [] if read_only else [f"{where} : /etc/localtime doit être monté en lecture seule (:ro)"]
     # Seuls les dossiers de services sont montables : le sien, ou celui d'un autre service
-    # (ex. ../data_broker/data). La racine homeOS (machine.yml, requests/, backups/) est
+    # (ex. ../ruche/data). La racine homeOS (machine.yml, requests/, backups/) est
     # réservée au portail, monté par le modèle interne.
     services_root = deploy_dir.resolve() / "services"
     resolved = _resolve(source, service_dir)
@@ -258,6 +258,8 @@ def check_xhomeos(doc: dict, service_id: str) -> list[str]:
     if not isinstance(x, dict):
         return ["extension x-homeos absente"]
     errs = []
+    if service_id == "majordome":
+        errs.append("identifiant « majordome » réservé à Majordome lui-même")
     if x.get("id") != service_id:
         errs.append(f"x-homeos.id {x.get('id')!r} différent du dossier {service_id!r}")
     deps = x.get("depends_on", [])

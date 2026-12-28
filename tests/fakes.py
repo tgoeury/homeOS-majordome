@@ -1,4 +1,4 @@
-"""FakeDocker : même interface que deployer.docker.Docker, sans Docker."""
+"""FakeDocker : même interface que majordome.docker.Docker, sans Docker."""
 from __future__ import annotations
 
 import copy
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from deployer.docker import DockerError
+from majordome.docker import DockerError
 
 
 class FakeDocker:

@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/requests.py
+homeos-majordome — majordome/requests.py
 Requêtes ponctuelles déposées par le portail dans requests/ (contrat §C4) :
 restart, update, backup, check-updates, self-update. Chaque fichier est traité
 une fois, son résultat noté dans status.json, puis le fichier est supprimé.
@@ -23,7 +23,7 @@ from .validate import ID_RE, check_xhomeos, validate_compose
 
 log = logging.getLogger(__name__)
 
-DEPLOYER = "deployer"
+MAJORDOME = "majordome"
 
 
 class RequestError(Exception):
@@ -85,7 +85,7 @@ class RequestProcessor:
         args = req.get("args") or {}
         if not isinstance(args, dict):
             raise RequestError("args doit être un objet")
-        if not isinstance(service, str) or not (service == DEPLOYER or ID_RE.match(service)):
+        if not isinstance(service, str) or not (service == MAJORDOME or ID_RE.match(service)):
             raise RequestError(f"service invalide : {service!r}")
 
         if action == "check-updates":
@@ -93,13 +93,13 @@ class RequestProcessor:
                 raise RequestError("vérification des mises à jour indisponible")
             self.check_updates()
             return "vérification des mises à jour effectuée", None
-        if action == "self-update" or (action == "update" and service == DEPLOYER):
+        if action == "self-update" or (action == "update" and service == MAJORDOME):
             if self.self_update is None:
-                raise RequestError("mise à jour du deployer indisponible")
+                raise RequestError("mise à jour de Majordome indisponible")
             self.self_update()
-            return "mise à jour du deployer lancée (conteneur jetable)", None
-        if service == DEPLOYER:
-            raise RequestError(f"action {action!r} impossible pour le deployer")
+            return "mise à jour de Majordome lancée (conteneur jetable)", None
+        if service == MAJORDOME:
+            raise RequestError(f"action {action!r} impossible pour Majordome")
         if action == "restart":
             return self._restart(service)
         if action == "update":

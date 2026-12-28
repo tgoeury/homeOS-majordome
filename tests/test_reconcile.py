@@ -4,11 +4,11 @@ import pytest
 import yaml
 
 from conftest import settings_for
-from deployer import fsutil
-from deployer.docker import DockerError
-from deployer.reconcile import Reconciler, project_name
-from deployer.status import StatusBook
-from deployer.templates import render_reserved
+from majordome import fsutil
+from majordome.docker import DockerError
+from majordome.reconcile import Reconciler, project_name
+from majordome.status import StatusBook
+from majordome.templates import render_reserved
 from fakes import FakeDocker
 from helpers import MACHINE, make_deploy, make_service
 
@@ -42,7 +42,7 @@ def test_up_service(deploy, docker):
     st = status(deploy)["services"]["esc"]
     assert st["actual"] == "running" and st["desired"] == "up" and st["policy"] == "auto"
     assert st["last_action"]["action"] == "up" and st["last_action"]["ok"] is True
-    override = yaml.safe_load((deploy / "services/esc/.deployer.override.yml").read_text())
+    override = yaml.safe_load((deploy / "services/esc/.majordome.override.yml").read_text())
     assert override["services"]["esc"]["labels"]["org.homeos.service"] == "esc"
 
 
@@ -78,7 +78,7 @@ def test_policy_change_triggers_up(deploy, docker):
     (d / ".policy").write_text("manual\n")
     r.run_pass()
     assert ups(docker) == ["homeos-esc", "homeos-esc"]
-    override = yaml.safe_load((d / ".deployer.override.yml").read_text())
+    override = yaml.safe_load((d / ".majordome.override.yml").read_text())
     assert override["services"]["esc"]["labels"]["com.centurylinklabs.watchtower.enable"] == "false"
     assert status(deploy)["services"]["esc"]["policy"] == "manual"
 
@@ -89,7 +89,7 @@ def test_reconcile_is_idempotent_after_crash(deploy, docker):
     reconciler(deploy, docker).run_pass()
     first = status(deploy)["services"]["esc"]
     assert first["last_error"] and first["actual"] == "absent" and first["last_action"]["ok"] is False
-    # Redémarrage du deployer : nouvel objet, statut repris depuis le disque.
+    # Redémarrage de Majordome : nouvel objet, statut repris depuis le disque.
     r = reconciler(deploy, docker, StatusBook.load(deploy))
     r.run_pass()
     st = status(deploy)["services"]["esc"]
@@ -114,7 +114,7 @@ def test_validation_failure_blocks_up(deploy, docker):
     reconciler(deploy, docker).run_pass()
     assert ups(docker) == []
     assert any("image" in e for e in status(deploy)["services"]["esc"]["validation_errors"])
-    assert not (deploy / "services/esc/.deployer.override.yml").exists()
+    assert not (deploy / "services/esc/.majordome.override.yml").exists()
 
 
 def test_xhomeos_mismatch_blocks_up(deploy, docker):
@@ -133,22 +133,22 @@ def test_invalid_desired_value(deploy, docker):
 
 
 def test_dependency_order(deploy, docker):
-    make_service(deploy, "dashboards", deps=["data_broker"])
-    make_service(deploy, "data_broker")
+    make_service(deploy, "dashboards", deps=["ruche"])
+    make_service(deploy, "ruche")
     reconciler(deploy, docker).run_pass()
-    assert ups(docker) == ["homeos-data_broker", "homeos-dashboards"]
+    assert ups(docker) == ["homeos-ruche", "homeos-dashboards"]
 
 
 def test_missing_dependency_reported(deploy, docker):
-    make_service(deploy, "dashboards", deps=["data_broker"])
+    make_service(deploy, "dashboards", deps=["ruche"])
     reconciler(deploy, docker).run_pass()
     assert ups(docker) == []
-    assert "dépendance data_broker non démarrée" in status(deploy)["services"]["dashboards"]["last_error"]
+    assert "dépendance ruche non démarrée" in status(deploy)["services"]["dashboards"]["last_error"]
 
 
 def test_stopped_dependency_blocks(deploy, docker):
-    make_service(deploy, "dashboards", deps=["data_broker"])
-    make_service(deploy, "data_broker", desired="down")
+    make_service(deploy, "dashboards", deps=["ruche"])
+    make_service(deploy, "ruche", desired="down")
     reconciler(deploy, docker).run_pass()
     assert ups(docker) == []
 
@@ -251,7 +251,7 @@ def test_status_json_matches_contract(deploy, docker):
     book.record_request("r1", "done", "ok", {"files": []})
     reconciler(deploy, docker, book).run_pass()
     st = status(deploy)
-    assert {"version", "deployer_version", "updated_at", "machine", "services", "requests"} <= set(st)
+    assert {"version", "majordome_version", "updated_at", "machine", "services", "requests"} <= set(st)
     assert st["version"] == 1
     assert st["machine"] == {"role": "main", "host_label": "rpi", "update_policy": "auto"}
     svc = st["services"]["esc"]
@@ -303,10 +303,10 @@ def test_missing_neighbor_service_blocks_up(deploy, docker):
 
 
 def test_missing_subdir_of_installed_neighbor_created(deploy, docker):
-    make_service(deploy, "data_broker")
-    make_service(deploy, "ft", doc=_with_volumes("ft", ["../data_broker/data/downloads:/data/downloads"]))
+    make_service(deploy, "ruche")
+    make_service(deploy, "ft", doc=_with_volumes("ft", ["../ruche/data/downloads:/data/downloads"]))
     reconciler(deploy, docker).run_pass()
-    assert (deploy / "services" / "data_broker" / "data" / "downloads").is_dir()
+    assert (deploy / "services" / "ruche" / "data" / "downloads").is_dir()
     assert project_name("ft") in ups(docker)
 
 

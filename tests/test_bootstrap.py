@@ -6,9 +6,9 @@ import pytest
 import yaml
 
 from conftest import settings_for
-from deployer import bootstrap, machine, main
-from deployer.docker import DockerError
-from deployer.status import StatusBook
+from majordome import bootstrap, machine, main
+from majordome.docker import DockerError
+from majordome.status import StatusBook
 from fakes import FakeDocker
 from helpers import compose_for
 
@@ -80,7 +80,7 @@ def test_same_path_ok_removes_probe(tmp_path, docker):
     s = settings_for(tmp_path)
     bootstrap.check_same_path(docker, s)
     (call,) = docker.calls_of("run_ephemeral")
-    assert call[2][:2] == ("test", "-f") and call[2][2].startswith(str(tmp_path / ".deployer-probe-"))
+    assert call[2][:2] == ("test", "-f") and call[2][2].startswith(str(tmp_path / ".majordome-probe-"))
     assert call[3] == (f"{tmp_path}:{tmp_path}:ro",)
     assert list(tmp_path.iterdir()) == []
 
@@ -113,8 +113,8 @@ def test_watch_filter(tmp_path):
     yes = ["machine.yml", "requests/2026-x.json", "services/esc", "services/esc/compose.yml",
            "services/esc/.desired", "services/esc/.policy", "services/esc/config/config.yml"]
     no = ["status.json", ".status.json.tmp-1", "requests/.tmp.json", "backups/esc-1/esc.db",
-          "services/esc/data/esc.db", "services/esc/.deployer.override.yml",
-          "services/esc/.deployer.applied", "imports/x.db", "services/esc/log/x.log"]
+          "services/esc/data/esc.db", "services/esc/.majordome.override.yml",
+          "services/esc/.majordome.applied", "imports/x.db", "services/esc/log/x.log"]
     for rel in yes:
         assert f(None, str(tmp_path / rel)), rel
     for rel in no:

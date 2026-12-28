@@ -1,5 +1,5 @@
 """
-homeos-deployer — deployer/machine.py
+homeos-majordome — majordome/machine.py
 machine.yml : réglages de la machine (contrat §C2). Écrit au premier démarrage,
 modifiable ensuite par le portail (politique de mise à jour) ou à la main.
 """
@@ -18,7 +18,7 @@ POLICIES = ("auto", "manual")
 
 HEADER = (
     "# homeOS — réglages de cette machine (contrat §C2).\n"
-    "# Écrit par homeos-deployer au premier démarrage ; modifiable depuis le portail.\n"
+    "# Écrit par homeos-majordome au premier démarrage ; modifiable depuis le portail.\n"
 )
 
 
