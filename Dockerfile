@@ -37,8 +37,8 @@ COPY README.md .
 # gid du groupe docker de l'hôte. Majordome n'expose aucun port et valide tout compose
 # avant de le passer à Docker ; les fichiers qu'il écrit sont rendus à HOMEOS_UID:HOMEOS_GID.
 
-# Vivant = status.json réécrit à chaque passe (au moins toutes les 60 s).
+# Vivant = la boucle regarde l'heure au moins une fois par minute (majordome-alive).
 HEALTHCHECK --interval=60s --timeout=5s --start-period=120s --retries=3 \
-  CMD test $(( $(date +%s) - $(stat -c %Y "$HOMEOS_DEPLOY_DIR/status.json") )) -lt 300 || exit 1
+  CMD test $(( $(date +%s) - $(stat -c %Y /tmp/majordome-alive) )) -lt 300 || exit 1
 
 CMD ["python", "-m", "majordome.main", "run"]

@@ -24,7 +24,6 @@ LABEL_WATCHTOWER = "com.centurylinklabs.watchtower.enable"
 
 # Journaux bornés : la carte SD du RPi n'est pas extensible.
 _LOGGING = {"driver": "json-file", "options": {"max-size": "5m", "max-file": "2"}}
-_TZ = "Europe/Paris"
 
 
 def _doc(service_id: str, service: dict, depends_on: list[str], databases: list[str] | None = None) -> dict:
@@ -42,7 +41,7 @@ def _mosquitto(m: Machine, deploy_dir: Path) -> dict:
         "restart": "unless-stopped",
         "ports": ["1883:1883"],
         "volumes": ["./config:/mosquitto/config:ro", "./data:/mosquitto/data", "./log:/mosquitto/log"],
-        "environment": {"TZ": _TZ},
+        "environment": {"TZ": m.timezone},
         "networks": [NETWORK],
         "logging": _LOGGING,
     }, depends_on=[])
@@ -50,7 +49,7 @@ def _mosquitto(m: Machine, deploy_dir: Path) -> dict:
 
 def _portal(m: Machine, deploy_dir: Path) -> dict:
     env = {
-        "TZ": _TZ,
+        "TZ": m.timezone,
         "HOMEOS_MQTT_HOST": m.mqtt_host or m.public_host,
         "HOMEOS_MQTT_PORT": str(m.mqtt_port),
         "HOMEOS_HOST_LABEL": m.host_label,
@@ -82,7 +81,7 @@ def _watchtower(m: Machine, deploy_dir: Path) -> dict:
         # --label-enable : seuls les conteneurs étiquetés watchtower.enable=true sont mis à
         # jour ; Majordome pose l'étiquette selon la politique de chaque service.
         "command": ["--interval", "600", "--cleanup", "--label-enable"],
-        "environment": {"TZ": _TZ},
+        "environment": {"TZ": m.timezone},
         "networks": [NETWORK],
         "logging": _LOGGING,
     }, depends_on=[])

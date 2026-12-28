@@ -69,10 +69,21 @@ def check_same_path(docker: Docker, settings: Settings) -> None:
 
 
 def socle_for(m: Machine) -> list[str]:
-    ids = ["mosquitto", "portal"] if m.role == "main" else ["portal"]
+    if m.role == "member":      # broker de la machine principale ; Majordome fait les mises à jour
+        return ["portal"]
+    ids = ["mosquitto", "portal"]
     if m.update_policy == "auto":
         ids.append("watchtower")
     return ids
+
+
+def _check_member(settings: Settings) -> None:
+    if settings.role != "member":
+        return
+    for value, name, what in ((settings.mqtt_host, "HOMEOS_MQTT_HOST", "adresse du broker"),
+                              (settings.main_portal_url, "HOMEOS_MAIN_PORTAL", "adresse du portail principal")):
+        if not value:
+            raise SystemExit(f"HOMEOS_ROLE=member : {name} est obligatoire ({what} du homeOS à rejoindre)")
 
 
 def first_run(settings: Settings, docker: Docker) -> Machine:
@@ -88,6 +99,7 @@ def first_run(settings: Settings, docker: Docker) -> Machine:
     except ValueError as exc:
         raise SystemExit(f"{exc} — corriger {d / machine_mod.FILENAME}") from None
     if m is None:
+        _check_member(settings)
         m = machine_mod.defaults(settings, *detect_host(docker, settings))
         machine_mod.save(d, m, uid, gid)
         log.info("machine.yml créé (rôle %s, %s, politique %s)", m.role, m.public_host, m.update_policy)

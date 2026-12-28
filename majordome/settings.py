@@ -32,12 +32,16 @@ class Settings:
     mqtt_port: int = 1883
     main_portal_url: str | None = None
     update_policy: str = "auto"
+    timezone: str = "Europe/Paris"
     # Boucle : passe complète de sécurité et anti-rebond de la surveillance.
-    scan_interval: float = 60.0
+    scan_interval: float = 60.0      # quand un service tourne
+    idle_interval: float = 900.0     # quand tout est coupé
     debounce: float = 2.0
     # Image et nom du conteneur de Majordome (sondes, self-update).
     own_image: str = "ghcr.io/tgoeury/homeos-majordome:latest"
     container_name: str = "homeos-majordome"
+    # Touché à chaque coup d'œil à l'horloge, lu par le HEALTHCHECK de l'image.
+    alive_file: Path = Path("/tmp/majordome-alive")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -62,7 +66,9 @@ class Settings:
             mqtt_port=int(_get(env, "HOMEOS_MQTT_PORT") or 1883),
             main_portal_url=_get(env, "HOMEOS_MAIN_PORTAL"),
             update_policy=policy,
+            timezone=_get(env, "TZ") or "Europe/Paris",
             scan_interval=float(_get(env, "MAJORDOME_SCAN_INTERVAL") or 60),
+            idle_interval=float(_get(env, "MAJORDOME_IDLE_INTERVAL") or 900),
             debounce=float(_get(env, "MAJORDOME_DEBOUNCE") or 2),
             own_image=_get(env, "MAJORDOME_IMAGE") or "ghcr.io/tgoeury/homeos-majordome:latest",
             container_name=_get(env, "MAJORDOME_CONTAINER") or "homeos-majordome",

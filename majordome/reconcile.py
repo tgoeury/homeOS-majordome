@@ -11,13 +11,15 @@ import hashlib
 import logging
 import os
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import fsutil, machine as machine_mod
 from .docker import Docker, DockerError
 from .machine import Machine
+from .schedule import decide, parse_manual, parse_schedule
 from .settings import Settings
 from .status import StatusBook, now_iso
 from .templates import RESERVED, default_mosquitto_conf, render_override, render_reserved
@@ -30,6 +32,13 @@ OVERRIDE = ".majordome.override.yml"
 APPLIED = ".majordome.applied"
 DESIRED_STATES = ("up", "down", "removed")
 POLICIES = ("auto", "manual")
+SCHEDULE = ".schedule"
+MANUAL = ".manual"
+PULL_EVERY = timedelta(hours=24)     # image tirée avant un démarrage programmé
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def project_name(service_id: str) -> str:
@@ -109,6 +118,11 @@ class Entry:
     doc: dict | None = None
     errors: list[str] = field(default_factory=list)
     deps: list[str] = field(default_factory=list)
+    # État à appliquer maintenant : .desired, corrigé par l'horaire et la commande manuelle.
+    effective: str = "down"
+    reason: str = "desired"
+    next_change: datetime | None = None
+    schedule: dict | None = None
 
     @property
     def valid(self) -> bool:
@@ -116,8 +130,11 @@ class Entry:
 
 
 class Reconciler:
-    def __init__(self, settings: Settings, docker: Docker, book: StatusBook):
+    def __init__(self, settings: Settings, docker: Docker, book: StatusBook,
+                 clock: Callable[[], datetime] = utcnow):
         self.settings = settings
+        self.clock = clock
+        self.next_change: datetime | None = None     # le plus proche, tous services confondus
         self.docker = docker
         self.book = book
         self.applied: dict[str, str] = {}
@@ -156,7 +173,28 @@ class Reconciler:
                 log.exception("service %s : erreur inattendue", sid)
                 self.book.set_service(sid, actual="error", last_error=f"erreur interne : {exc}")
         self.book.drop_missing({sid for sid in entries if (self.services_dir / sid).is_dir()})
+        self.next_change = min((e.next_change for e in entries.values() if e.next_change), default=None)
+        self.book.next_pass_at = self.next_pass(self.clock()).isoformat(timespec="seconds")
         self.book.write(self.deploy_dir, self.settings.uid, self.settings.gid, m)
+
+    @property
+    def busy(self) -> bool:
+        """Un service tourne, ou devrait tourner : on surveille de près. Le socle, lui,
+        ne compte que s'il n'est pas dans l'état voulu."""
+        for sid, st in self.book.services.items():
+            running = st["actual"] in ("running", "partial")
+            if sid in RESERVED:
+                if st["effective"] == "up" and st["actual"] != "running":
+                    return True
+            elif running or st["effective"] == "up":
+                return True
+        return False
+
+    def next_pass(self, last: datetime) -> datetime:
+        """Prochaine passe complète après celle de `last`."""
+        interval = self.settings.scan_interval if self.busy else self.settings.idle_interval
+        regular = last + timedelta(seconds=interval)
+        return min(regular, self.next_change) if self.next_change and self.next_change > last else regular
 
     # ── socle (ids réservés, contrat §C6) ───────────────────────────────────
     def _render_reserved(self, m: Machine) -> None:
@@ -207,8 +245,33 @@ class Reconciler:
                 deps = (e.doc.get("x-homeos") or {}).get("depends_on") or []
                 e.deps = [x for x in deps if x != e.id]
                 write_override(d, e.id, e.doc, e.policy, self.settings.uid, self.settings.gid)
+            self._decide(e, m)
             entries[e.id] = e
         return entries
+
+    def _decide(self, e: Entry, m: Machine) -> None:
+        e.effective = "up" if e.desired == "up" else "down"
+        if e.id in RESERVED or e.desired == "removed":
+            return
+        sched = manual = None
+        try:
+            if (e.dir / SCHEDULE).exists():
+                sched = parse_schedule(self._read(e.dir / SCHEDULE, "horaire"))
+                e.schedule = {"days": list(sched.days), "start": f"{sched.start:%H:%M}", "end": f"{sched.end:%H:%M}"}
+            if (e.dir / MANUAL).exists():
+                manual = parse_manual(self._read(e.dir / MANUAL, "commande manuelle"))
+        except ValueError as exc:
+            e.errors.append(str(exc))        # service laissé tel quel, erreur dans status.json
+            return
+        d = decide(e.desired, sched, manual, self.clock(), m.tz)
+        e.effective, e.reason, e.next_change = d.state, d.reason, d.next_change
+
+    @staticmethod
+    def _read(path: Path, what: str) -> dict | None:
+        try:
+            return fsutil.read_yaml(path)
+        except ValueError as exc:
+            raise ValueError(f"{what} illisible : {exc}") from exc
 
     @staticmethod
     def _order(entries: dict[str, Entry]) -> tuple[list[str], set[str]]:
@@ -302,7 +365,9 @@ class Reconciler:
 
     def _apply(self, e: Entry, entries: dict[str, Entry], in_cycle: bool = False) -> None:
         project = project_name(e.id)
-        self.book.set_service(e.id, desired=e.desired, policy=e.policy, validation_errors=list(e.errors))
+        self.book.set_service(e.id, desired=e.desired, policy=e.policy, validation_errors=list(e.errors),
+                              effective=e.effective, reason=e.reason, schedule=e.schedule,
+                              next_change=e.next_change.isoformat() if e.next_change else None)
         # Formes « par projet » quand le compose est invalide : arrêter reste possible.
         files, cwd = (service_files(e.dir), e.dir) if e.valid else ([], self.deploy_dir)
 
@@ -312,7 +377,7 @@ class Reconciler:
 
         containers, actual = self._containers(e.id)
 
-        if e.desired == "down":
+        if e.effective == "down":
             if actual in ("running", "partial"):
                 try:
                     self.docker.compose_stop(project, files, cwd)
@@ -324,7 +389,7 @@ class Reconciler:
             self.book.set_service(e.id, containers=containers, actual=actual)
             return
 
-        # desired == "up"
+        # effective == "up"
         if not e.valid:
             self.book.set_service(e.id, containers=containers, actual=actual)
             return
@@ -340,7 +405,7 @@ class Reconciler:
         for dep in e.deps:
             dep_entry = entries.get(dep)
             dep_actual = self.book.services.get(dep, {}).get("actual")
-            if dep_entry is None or dep_entry.desired != "up" or dep_actual != "running":
+            if dep_entry is None or dep_entry.effective != "up" or dep_actual != "running":
                 self.book.set_service(e.id, containers=containers, actual=actual,
                                       last_error=f"dépendance {dep} non démarrée")
                 return
@@ -348,6 +413,9 @@ class Reconciler:
         if missing:
             self.book.set_service(e.id, containers=containers, actual=actual, last_error=missing)
             return
+        member = self.machine is not None and self.machine.role == "member"
+        if (e.schedule or member) and e.id not in RESERVED and e.policy == "auto" and actual != "running":
+            self._pull_if_old(e, project, files, cwd)
         try:
             self.docker.compose_up(project, files, cwd)
         except DockerError as exc:
@@ -360,6 +428,19 @@ class Reconciler:
             log.info("%s : démarré (docker compose up)", e.id)
         containers, actual = self._containers(e.id)
         self.book.set_service(e.id, containers=containers, actual=actual)
+
+    def _pull_if_old(self, e: Entry, project: str, files: list[Path], cwd: Path) -> None:
+        """Watchtower ignore les conteneurs arrêtés, et une machine membre n'en a pas : le
+        service tire son image avant de démarrer, au plus une fois par jour. Hors ligne, il démarre quand même."""
+        now, last = self.clock(), self.book.services[e.id].get("last_pull")
+        if last and timedelta(0) <= now - datetime.fromisoformat(last) < PULL_EVERY:
+            return
+        try:
+            self.docker.compose_pull(project, files, cwd)
+        except DockerError as exc:
+            log.warning("%s : image non mise à jour avant le démarrage : %s", e.id, exc)
+        else:
+            self.book.set_service(e.id, last_pull=now.isoformat(timespec="seconds"), update_available=False)
 
     def _prepare_binds(self, e: Entry) -> str | None:
         """Crée, au nom de l'utilisateur homeOS, les sources de montage absentes.

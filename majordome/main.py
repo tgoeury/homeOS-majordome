@@ -15,19 +15,23 @@ import os
 import signal
 import sys
 import threading
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__, bootstrap, fsutil, machine, selfupdate, updates
-from .docker import Docker
-from .reconcile import Reconciler
-from .requests import RequestProcessor
+from .docker import Docker, DockerError
+from .machine import Machine
+from .reconcile import Reconciler, utcnow
+from .requests import RequestError, RequestProcessor
 from .settings import Settings
 from .status import StatusBook
 from .validate import check_xhomeos, validate_compose
 
 log = logging.getLogger("majordome")
 
-_WATCHED_SERVICE_FILES = ("compose.yml", ".desired", ".policy")
+_WATCHED_SERVICE_FILES = ("compose.yml", ".desired", ".policy", ".schedule", ".manual")
+GLANCE = 60.0        # s : coup d'œil à l'horloge, sans appeler Docker
 
 
 def make_watch_filter(deploy_dir: Path):
@@ -58,11 +62,14 @@ def make_watch_filter(deploy_dir: Path):
 class Loop:
     """Une itération = requêtes, passe de réconciliation, vérification des mises à jour."""
 
-    def __init__(self, settings: Settings, docker: Docker, book: StatusBook):
+    def __init__(self, settings: Settings, docker: Docker, book: StatusBook,
+                 clock: Callable[[], datetime] = utcnow):
         self.settings = settings
+        self.clock = clock
+        self.last_pass: datetime | None = None
         self.docker = docker
         self.book = book
-        self.reconciler = Reconciler(settings, docker, book)
+        self.reconciler = Reconciler(settings, docker, book, clock)
         self.processor = RequestProcessor(
             settings, docker, book,
             check_updates=lambda: self._check_updates(force=True),
@@ -71,7 +78,21 @@ class Loop:
         # appliquée, on revérifie tout de suite plutôt que d'attendre 24 h.
         self._force_next_check = book.majordome.get("update_available") is True
 
+    def due(self, now: datetime) -> bool:
+        """Une passe complète est-elle due ? Sur l'heure réelle, et non sur un minuteur : après
+        une veille de la machine, la passe a lieu au premier coup d'œil."""
+        last = self.last_pass
+        return last is None or now < last or now >= self.reconciler.next_pass(last)
+
+    def glance(self) -> None:
+        """Signe de vie lu par le HEALTHCHECK ; ne coûte qu'un `touch`."""
+        try:
+            self.settings.alive_file.touch()
+        except OSError as exc:
+            log.debug("signe de vie non écrit : %s", exc)
+
     def tick(self) -> None:
+        self.last_pass = self.clock()
         for step in (self.processor.process_all, self.reconciler.run_pass, self._scheduled_check):
             try:
                 step()
@@ -97,7 +118,30 @@ class Loop:
             except ValueError:
                 m = None
         self.book.write(self.settings.deploy_dir, self.settings.uid, self.settings.gid, m)
+        if self._apply_auto_updates(m):
+            self.book.write(self.settings.deploy_dir, self.settings.uid, self.settings.gid, m)
         updates.maybe_self_update(self.docker, self.settings, self.book, m)
+
+
+    def _apply_auto_updates(self, m: Machine | None) -> bool:
+        """Machine membre : pas de Watchtower, Majordome applique lui-même les mises à jour
+        des services qui tournent. Le portail passe en dernier : il coupe l'interface.
+        True si une mise à jour a été appliquée."""
+        if m is None or m.role != "member":
+            return False
+        done = False
+        for sid in sorted(self.book.services, key=lambda s: (s == "portal", s)):
+            st = self.book.services[sid]
+            if st["policy"] != "auto" or st["actual"] != "running" or st["update_available"] is not True:
+                continue
+            try:
+                self.processor.update_service(sid)
+            except (DockerError, RequestError) as exc:
+                log.warning("mise à jour de %s impossible : %s", sid, exc)
+            else:
+                done = True
+                log.info("%s : mis à jour", sid)
+        return done
 
 
 def run(settings: Settings, docker: Docker | None = None, stop_event: threading.Event | None = None) -> None:
@@ -113,19 +157,23 @@ def run(settings: Settings, docker: Docker | None = None, stop_event: threading.
     bootstrap.check_same_path(docker, settings)
     bootstrap.first_run(settings, docker)
     loop = Loop(settings, docker, StatusBook.load(settings.deploy_dir))
+    loop.glance()
     loop.tick()
+    glance_ms = int(min(GLANCE, settings.scan_interval) * 1000)
 
     while not stop_event.is_set():
         try:
-            for _changes in watch(settings.deploy_dir,
+            for changes in watch(settings.deploy_dir,
                                   watch_filter=make_watch_filter(settings.deploy_dir),
                                   debounce=int(settings.debounce * 1000),
-                                  rust_timeout=int(settings.scan_interval * 1000),
+                                  rust_timeout=glance_ms,
                                   yield_on_timeout=True, stop_event=stop_event,
                                   raise_interrupt=False):
                 if stop_event.is_set():
                     break
-                loop.tick()
+                loop.glance()
+                if changes or loop.due(loop.clock()):
+                    loop.tick()
         except Exception:
             log.exception("surveillance du dossier interrompue, reprise dans 5 s")
             stop_event.wait(5)

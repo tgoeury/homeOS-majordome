@@ -256,7 +256,8 @@ def test_status_json_matches_contract(deploy, docker):
     assert st["machine"] == {"role": "main", "host_label": "rpi", "update_policy": "auto"}
     svc = st["services"]["esc"]
     assert set(svc) == {"desired", "actual", "policy", "containers", "validation_errors", "last_error",
-                        "last_action", "update_available", "last_update_check"}
+                        "last_action", "update_available", "last_update_check",
+                        "effective", "reason", "next_change", "schedule", "last_pull"}
     assert set(svc["last_action"]) == {"action", "at", "ok"}
     (c,) = svc["containers"]
     assert set(c) == {"name", "state", "health", "image", "image_digest"}

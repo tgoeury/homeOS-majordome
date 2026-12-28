@@ -28,9 +28,16 @@ SERVICE_DEFAULTS = {
     "last_action": None,
     "update_available": False,
     "last_update_check": None,
+    # Horaires : état réellement appliqué, sa raison (desired | schedule | manual) et la
+    # date du prochain changement prévu.
+    "effective": None,          # inconnu avant la première passe
+    "reason": "desired",
+    "next_change": None,
+    "schedule": None,
+    "last_pull": None,
 }
 # Champs conservés d'un redémarrage à l'autre (le reste est recalculé à chaque passe).
-_PERSISTED = ("update_available", "last_update_check", "last_action")
+_PERSISTED = ("update_available", "last_update_check", "last_action", "last_pull", "effective")
 
 
 def now_iso() -> str:
@@ -43,6 +50,8 @@ class StatusBook:
         self.requests: dict[str, dict] = {}
         # Extension au contrat §C5 : état de mise à jour de Majordome lui-même
         # (ligne « Majordome » de la page Installés du portail).
+        # Passe suivante prévue : au-delà, le portail considère Majordome silencieux.
+        self.next_pass_at: str | None = None
         self.majordome: dict = {"image": None, "update_available": None, "last_update_check": None}
 
     # ── services ────────────────────────────────────────────────────────────
@@ -73,6 +82,7 @@ class StatusBook:
             "version": 1,
             "majordome_version": __version__,
             "updated_at": now_iso(),
+            "next_pass_at": self.next_pass_at,
             "machine": ({"role": m.role, "host_label": m.host_label, "update_policy": m.update_policy}
                         if m else None),
             "services": self.services,

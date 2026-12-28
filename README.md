@@ -17,7 +17,7 @@ Porte d'entrée de homeOS : un petit conteneur, **seul composant à parler à Do
                                                     └── /var/run/docker.sock
 ```
 
-1. Majordome surveille le dossier homeOS (inotify, anti-rebond 2 s) et fait en plus une passe complète toutes les 60 s.
+1. Majordome surveille le dossier homeOS (inotify, anti-rebond 2 s) et fait en plus une passe complète toutes les 60 s. Quand tous les services (hors socle) sont coupés, il passe **au ralenti** : une passe tous les quarts d'heure, avec réveil à l'heure du prochain changement d'horaire ou dès que le portail écrit une demande.
 2. À chaque passe : il traite les requêtes (`requests/`), valide chaque `services/<id>/compose.yml`, lance `docker compose up` / `stop` / `down` selon `.desired`, en respectant les dépendances (`x-homeos.depends_on`).
 3. Il écrit `status.json` (état réel, erreurs, mises à jour disponibles), que le portail affiche.
 
@@ -48,6 +48,29 @@ Au premier démarrage, il :
 
 La suite (mot de passe admin, services) se fait dans le portail, sur `http://<ip>/`.
 
+### Ajouter une machine
+
+Un ordinateur peut faire tourner une partie des services (ceux du lab, par exemple), avec **son propre portail** : c'est une machine *membre*. Elle utilise le broker et les profils de la machine principale, et n'installe ni Mosquitto ni Watchtower.
+
+```bash
+mkdir -p ~/homeos
+docker run -d --name homeos-majordome --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$HOME/homeos:$HOME/homeos" \
+  -e HOMEOS_DEPLOY_DIR="$HOME/homeos" \
+  -e HOMEOS_ROLE=member \
+  -e HOMEOS_MQTT_HOST=192.168.1.19 \
+  -e HOMEOS_MAIN_PORTAL=http://192.168.1.19 \
+  -e HOMEOS_HOST_LABEL="$(hostname)" \
+  ghcr.io/tgoeury/homeos-majordome:latest
+```
+
+- **Avant** : mettre à jour Majordome et le portail de la machine principale ; vérifier que le port 80 est libre ici, qu'un seul démon Docker tourne, et que le broker est joignable d'ici.
+- `HOMEOS_HOST_LABEL` est le nom affiché partout (« déjà installé sur … »).
+- Le portail de cette machine a son propre mot de passe admin. On installe et on règle ses services là ; les autres portails les montrent seulement.
+- Dossier homeOS effacé puis recréé : la machine a une nouvelle identité. L'ancienne apparaît éteinte sur l'accueil ; « Oublier cette machine » libère ses services.
+- Une machine en veille n'exécute rien : un horaire de nuit suppose qu'elle reste allumée. À son réveil, Majordome applique l'état prévu pour l'heure qu'il est.
+
 ### Variables d'environnement
 
 | Variable | Défaut | Rôle |
@@ -55,12 +78,14 @@ La suite (mot de passe admin, services) se fait dans le portail, sur `http://<ip
 | `HOMEOS_DEPLOY_DIR` | — (obligatoire) | Dossier homeOS, monté au même chemin |
 | `HOMEOS_PUBLIC_HOST` | IP LAN détectée | Premier démarrage : `public_host` de `machine.yml` |
 | `HOMEOS_HOST_LABEL` | nom de l'hôte Docker | Premier démarrage : `host_label` |
-| `HOMEOS_ROLE` | `main` | `member` pour une machine qui rejoint un homeOS (lot ultérieur) |
+| `HOMEOS_ROLE` | `main` | `member` pour une [machine qui rejoint un homeOS](#ajouter-une-machine) |
 | `HOMEOS_MQTT_HOST` / `_PORT` | `public_host` / `1883` | Broker (obligatoire en `member`) |
-| `HOMEOS_MAIN_PORTAL` | — | `member` : adresse du portail principal |
+| `HOMEOS_MAIN_PORTAL` | — | `member` : adresse du portail principal (obligatoire) |
+| `TZ` | `Europe/Paris` | Premier démarrage : `timezone` de `machine.yml`, fuseau des horaires |
 | `HOMEOS_UPDATE_POLICY` | `auto` | Premier démarrage : `auto` ou `manual` |
 | `HOMEOS_UID` / `HOMEOS_GID` | `1000` | Propriétaire des fichiers écrits (le portail tourne en uid 1000) |
 | `MAJORDOME_SCAN_INTERVAL` | `60` | Passe complète de sécurité (s) |
+| `MAJORDOME_IDLE_INTERVAL` | `900` | Intervalle au ralenti (s), tous services coupés |
 | `MAJORDOME_DEBOUNCE` | `2` | Anti-rebond de la surveillance (s) |
 | `MAJORDOME_IMAGE` | `ghcr.io/tgoeury/homeos-majordome:latest` | Image utilisée pour les sondes et le self-update |
 | `MAJORDOME_CONTAINER` | `homeos-majordome` | Nom du conteneur recréé par le self-update |
@@ -130,12 +155,23 @@ docker run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/tgoeury/homeos-majordome:latest
   python -m majordome.main validate services/escarcelle/compose.yml   # code 1 si refusé
 ```
 
+## Horaires et marche manuelle
+
+Le portail écrit deux fichiers facultatifs dans `services/<id>/`. Aucun service n'a d'horaire par défaut.
+
+- `.schedule` : `days` (1 = lundi … 7 = dimanche), `start`, `end` (HH:MM). Fin avant début : la plage finit le lendemain. Hors plage, le service est arrêté. Illisible : erreur dans `status.json`, et le service est laissé tel quel.
+- `.manual` : `state` (`up`/`down`), `at`, `until` (facultatif). Prime sur l'horaire jusqu'à `until`. Sans échéance, un arrêt manuel dure jusqu'à la prochaine plage.
+
+Ordre de décision : `.desired=removed`, puis `.manual`, puis `.schedule`, puis `.desired`. L'arrêt est un `docker compose stop` : un travail en cours est interrompu. `portal`, `mosquitto` et `watchtower` n'ont pas d'horaire. `status.json` donne par service `effective`, `reason` et `next_change`, et à la racine `next_pass_at`.
+
 ## Mises à jour
 
 La politique se choisit pour la machine (`machine.yml`, modifiable depuis le portail) et peut être surchargée par service (`.policy`) :
 
 - **auto** : chaque conteneur porte `com.centurylinklabs.watchtower.enable=true` ; Watchtower (`--label-enable`, toutes les 10 min) tire et recrée les services à jour. Majordome, lui, n'a pas d'étiquette Watchtower : il vérifie chaque jour sa propre image et, si une version plus récente existe, lance son **self-update**.
 - **manual** : étiquette `false`, Watchtower ignore le conteneur. Majordome compare chaque jour l'empreinte de chaque image locale à celle du registre ; le portail affiche « Mise à jour disponible » et un bouton (requête `update` : `pull` puis `up -d`).
+
+**Machine membre** : pas de Watchtower ; Majordome applique lui-même, une fois par jour, les mises à jour des services en `auto`. Un service coupé n'est jamais réveillé pour une mise à jour : son image est tirée avant son prochain démarrage, au plus une fois par jour (sur la machine principale : services à horaire seulement, Watchtower s'occupe des autres).
 
 **Self-update** : Majordome lance un conteneur jetable de sa propre image qui tire la nouvelle image, recrée `homeos-majordome` à l'identique (montages, variables `HOMEOS_*`/`MAJORDOME_*`/`TZ`, politique de redémarrage), puis s'arrête. Si le nouveau conteneur ne démarre pas, l'ancienne image est relancée. Commande terminal équivalente :
 
@@ -156,7 +192,7 @@ Requête `backup` (bouton du portail) : copie cohérente de chaque base déclar�
 - « n'est pas monté au même chemin » : relancer l'amorçage avec `-v <dossier>:<dossier>` identiques des deux côtés.
 - Un service reste `absent` avec `dépendance X non démarrée` : regarder d'abord le statut de `X`.
 - Une passe sans changement ne lance qu'un processus `docker` (`docker ps` pour tous les services) ; dès qu'une action modifie un conteneur, la fin de la passe interroge chaque service
-- Le conteneur est `unhealthy` : `status.json` n'a pas été réécrit depuis 5 min, la boucle est bloquée (une commande docker très longue, ou un démon Docker qui ne répond plus).
+- Le conteneur est `unhealthy` : la boucle de Majordome ne donne plus signe de vie, elle est bloquée (une commande docker très longue, ou un démon Docker qui ne répond plus).
 
 ## Réinitialisation
 

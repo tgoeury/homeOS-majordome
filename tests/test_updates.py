@@ -197,3 +197,11 @@ def test_recreate_pull_failure_touches_nothing():
 
 def test_recreate_absent_container():
     assert selfupdate.recreate(FakeDocker(), "homeos-majordome", OWN) == 1
+
+
+def test_service_started_by_hand_is_checked(tmp_path):
+    book = StatusBook()
+    for sid, effective in (("lance", "up"), ("coupe", "down")):
+        book.set_service(sid, desired="down", effective=effective, containers=[{"name": sid, "image": OWN}])
+    updates.check_all(tmp_path, fake_docker(), book, client_for(Registry(REMOTE)))
+    assert book.services["lance"]["last_update_check"] and not book.services["coupe"].get("last_update_check")

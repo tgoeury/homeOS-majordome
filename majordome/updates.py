@@ -121,7 +121,7 @@ def check_all(deploy_dir: Path, docker: Docker, book: StatusBook, client: "httpx
     stamp = now.isoformat(timespec="seconds")
     cache: dict[str, bool | None] = {}
     for sid, entry in book.services.items():
-        if entry.get("desired") != "up":
+        if entry.get("desired") != "up" and entry.get("effective") != "up":
             continue
         images = sorted({c.get("image") for c in entry.get("containers") or [] if c.get("image")})
         results = []

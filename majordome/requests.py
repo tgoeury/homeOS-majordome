@@ -103,7 +103,7 @@ class RequestProcessor:
         if action == "restart":
             return self._restart(service)
         if action == "update":
-            return self._update(service)
+            return self.update_service(service)
         if action == "backup":
             return self._backup(service, args)
         raise RequestError(f"action inconnue : {action!r}")
@@ -149,13 +149,15 @@ class RequestProcessor:
         self._note(service, "restart", True)
         return f"{service} redémarré", None
 
-    def _update(self, service: str) -> tuple[str, None]:
+    def update_service(self, service: str) -> tuple[str, None]:
         d = self._service_dir(service)
         self._checked_doc(service, d)
         project, files = project_name(service), service_files(d)
         try:
             self.docker.compose_pull(project, files, d)
-            self.docker.compose_up(project, files, d)
+            # Coupé (horaire, arrêt voulu) : l'image est prête, mais on ne le démarre pas.
+            if self.book.services.get(service, {}).get("effective") != "down":
+                self.docker.compose_up(project, files, d)
         except DockerError as exc:
             self._note(service, "update", False, str(exc))
             raise
